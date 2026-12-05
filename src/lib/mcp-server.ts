@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Effort, Priority, Status, type Idea, type Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "./db";
+import { parseTags } from "./tags";
 import { EFFORT_LABELS, OUTCOME_LABELS, PRIORITY_LABELS, STATUS_LABELS } from "./labels";
 
 const statusEnum = z.enum(Object.keys(Status) as [Status, ...Status[]]);
@@ -122,6 +123,37 @@ export function createMcpServer() {
     async ({ id }) => {
       const idea = await db.idea.findUnique({ where: { id } });
       return idea ? reply(detail(idea)) : notFound(id);
+    },
+  );
+
+  server.registerTool(
+    "add_idea",
+    {
+      description:
+        "Capture a new idea. Text is required (a one-liner or a short paragraph); tags, project, next step, effort and priority are optional. Returns the new idea's id. Check list_ideas first to avoid adding a duplicate.",
+      inputSchema: {
+        text: z.string().min(1).max(10000),
+        tags: z.array(z.string()).max(20).optional().describe("Free-form tags, e.g. ['aba', 'app']"),
+        project: z.string().max(200).optional(),
+        next_step: z.string().max(1000).optional(),
+        effort: effortEnum.optional(),
+        priority: priorityEnum.optional(),
+      },
+    },
+    async ({ text, tags, project, next_step, effort, priority }) => {
+      const clean = text.trim();
+      if (!clean) return reply("Idea text can't be empty.", true);
+      const idea = await db.idea.create({
+        data: {
+          text: clean,
+          tags: parseTags((tags ?? []).join(",")),
+          project: project?.trim() || null,
+          nextStep: next_step?.trim() || null,
+          effort: effort ?? null,
+          priority: priority ?? null,
+        },
+      });
+      return reply(`Idea added.\n${summary(idea)}`);
     },
   );
 
